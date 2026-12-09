@@ -283,3 +283,9 @@ def test_leaf_selection_with_epsilon(epsilon, allow_single_cluster, expected):
     leaf_points = {13: {0, 1, 2}, 14: {3, 4, 5}, 12: {6, 7, 8, 9},
                    11: {0, 1, 2, 3, 4, 5}, 10: set(range(10))}
     assert groups == {frozenset(leaf_points[c]) for c in expected}
+
+
+@pytest.mark.parametrize("alpha", [np.nan, np.inf, -np.inf, 0.0])
+def test_rejects_nonfinite_or_nonpositive_alpha(alpha):
+    with pytest.raises(ValueError, match="alpha"):
+        cuhc.HDBSCAN(alpha=alpha).fit(np.array([[0.0], [1.0]]))

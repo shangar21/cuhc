@@ -1,5 +1,7 @@
 """Merge trees (scipy-style linkage) and cutting them into flat clusters."""
 
+import numbers
+
 import numpy as np
 
 from . import _lib
@@ -49,8 +51,9 @@ def resolve_algorithm(algorithm, method, num_points=None):
 def linkage(X, method="single", metric="euclidean", p=2.0, *, algorithm="auto"):
     """Build the full merge tree of the rows of X.
 
-    This function is the same as `scipy.cluster.hierarchy.linkage`. The default
-    method, `"single"`, is also the scipy default. The result is always exact.
+    This function follows `scipy.cluster.hierarchy.linkage` for supported methods.
+    It uses no approximate search, but float32 rounding and ties can change the
+    tree compared with SciPy. The default method is `"single"`.
 
     Parameters
     ----------
@@ -65,8 +68,8 @@ def linkage(X, method="single", metric="euclidean", p=2.0, *, algorithm="auto"):
     p : float, default=2.0
         The Minkowski order. The function uses it only if `metric="minkowski"`.
     algorithm : {"auto", "dense", "mst", "rnn", "nn_chain"}, default="auto"
-        The algorithm that builds the tree. All algorithms give the same exact
-        tree. They have a different speed and use a different quantity of memory:
+        The algorithm that builds the tree. Rounding and ties can change the tree.
+        Algorithms differ in speed and memory use:
 
         - `"dense"`: the n × n float32 distance matrix on the GPU (4 · n² bytes).
           All linkages.
@@ -181,9 +184,10 @@ def fcluster(Z, t, criterion="maxclust"):
     t : int or float
         The number of clusters (`"maxclust"`) or the height (`"distance"`).
     criterion : {"maxclust", "distance"}, default="maxclust"
-        - `"maxclust"`: apply the merges in sequence until t clusters are left.
-          The result has t clusters or fewer.
-        - `"distance"`: apply all the merges with a height of t or less.
+        - `"maxclust"`: choose a distance threshold that yields at most t clusters.
+          Tied heights can yield fewer than t clusters.
+        - `"distance"`: form clusters whose merges and all descendant merges have
+          height t or less.
 
     Returns
     -------
@@ -203,14 +207,48 @@ def fcluster(Z, t, criterion="maxclust"):
     >>> cuhc.fcluster(Z, 2, criterion="maxclust")
     array([1, 1, 2, 2])
     """
-    Z = np.asarray(Z)
+    Z = np.asarray(Z, dtype=np.float64)
+    if Z.ndim != 2 or Z.shape[1] != 4:
+        raise ValueError("Z must have shape (n_samples - 1, 4)")
     n = Z.shape[0] + 1
+    if not np.isfinite(Z).all() or np.any(Z[:, 2:] < 0):
+        raise ValueError("Z must contain finite, non-negative distances and sizes")
+    children = Z[:, :2]
+    if (np.any(children != np.floor(children)) or np.any(children < 0)
+            or np.any(children >= (n + np.arange(n - 1))[:, None])):
+        raise ValueError("Z contains invalid cluster indices")
+    children = children.astype(np.intp)
+    if np.unique(children).size != children.size:
+        raise ValueError("Z uses a cluster more than once")
+    sizes = np.ones(2 * n - 1, dtype=np.int64)
+    max_height = np.zeros(2 * n - 1, dtype=np.float64)
+    for i, (a, b) in enumerate(children):
+        sizes[n + i] = sizes[a] + sizes[b]
+        if Z[i, 3] != sizes[n + i]:
+            raise ValueError("Z contains an incorrect cluster size")
+        max_height[n + i] = max(Z[i, 2], max_height[a], max_height[b])
     if criterion == "maxclust":
-        if t < 1:
+        if not isinstance(t, numbers.Real) or not np.isfinite(t) or t < 1:
             raise ValueError(f"maxclust needs t >= 1, got {t}")
-        num_merges = n - min(int(t), n)
+        merges = n - min(int(t), n)
+        if merges == 0:
+            return np.arange(1, n + 1)
+        threshold = np.partition(max_height[n:], merges - 1)[merges - 1]
     elif criterion == "distance":
-        num_merges = int(np.count_nonzero(Z[:, 2] <= t))
+        if not isinstance(t, numbers.Real) or np.isnan(t):
+            raise ValueError(f"distance threshold must be a number, got {t!r}")
+        threshold = t
     else:
         raise ValueError(f"unknown criterion {criterion!r}; expected 'maxclust' or 'distance'")
-    return cut_tree(Z, num_merges) + 1
+    # A subtree can be merged only if every merge below it meets the threshold.
+    selected = np.flatnonzero(max_height[n:] <= threshold)
+    parent = np.arange(2 * n - 1)
+    parent[children[selected, 0]] = n + selected
+    parent[children[selected, 1]] = n + selected
+    while True:
+        grandparent = parent[parent]
+        if np.array_equal(grandparent, parent):
+            break
+        parent = grandparent
+    _, labels = np.unique(parent[:n], return_inverse=True)
+    return labels + 1

@@ -447,8 +447,8 @@ class HDBSCAN(ClusterMixin, BaseEstimator):
         if not self.cluster_selection_epsilon >= 0:
             raise ValueError("cluster_selection_epsilon must be >= 0, got "
                              f"{self.cluster_selection_epsilon!r}")
-        if not self.alpha > 0:
-            raise ValueError(f"alpha must be > 0, got {self.alpha!r}")
+        if not np.isfinite(self.alpha) or not self.alpha > 0:
+            raise ValueError(f"alpha must be finite and > 0, got {self.alpha!r}")
         if self.cluster_selection_method not in ("eom", "leaf"):
             raise ValueError("cluster_selection_method must be 'eom' or 'leaf', got "
                              f"{self.cluster_selection_method!r}")

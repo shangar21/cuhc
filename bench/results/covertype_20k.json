@@ -1,0 +1,13 @@
+{
+  "dataset": "UCI Covertype, 20,000 rows sampled without replacement using numpy.default_rng(42)",
+  "features": "first 10 continuous features, standardized, float32",
+  "hardware": "NVIDIA GeForce RTX 3080; AMD Ryzen 7 2700X, one CPU thread",
+  "versions": {"numpy": "2.5.3", "scipy": "1.18.1", "scikit-learn": "1.9.1"},
+  "seconds": {
+    "ward": {"cuhc": [0.020883111999864923, 0.017331343000478228, 0.017243167000742687], "sklearn": [20.675485380999817, 21.16917565299991, 21.055862642000648]},
+    "single": {"cuhc": [0.02444404499965458, 0.021819547000632156, 0.02113700300014898], "sklearn": [3.1310185700003785, 3.182772354000008, 3.116154954999729]},
+    "hdbscan": {"cuhc": [0.02471463700021559, 0.02518402999976388, 0.023482598999180482], "sklearn": [4.320959192000373, 4.817836577999515, 4.528473759000008]}
+  },
+  "ari": {"ward": 1.0, "single": 1.0, "hdbscan": 0.9998444000774893},
+  "hdbscan_noise": {"cuhc": 14765, "sklearn": 14764}
+}

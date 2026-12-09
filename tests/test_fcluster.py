@@ -42,3 +42,28 @@ def test_works_on_cuhc_tree():
 def test_rejects_bad_arguments(tree, kwargs, message):
     with pytest.raises(ValueError, match=message):
         cuhc.fcluster(tree, **kwargs)
+
+
+def test_maxclust_tied_heights():
+    Z = scipy_linkage(np.arange(4.0)[:, None], method="single")
+    for t in (1, 2, 3, 4):
+        assert_same_partition(cuhc.fcluster(Z, t), scipy_fcluster(Z, t, criterion="maxclust"))
+
+
+def test_distance_with_inverted_tree():
+    Z = np.array([[0, 1, 2, 2], [2, 3, 1, 3]], dtype=float)
+    for t in (0.5, 1.5, 2.0):
+        assert_same_partition(cuhc.fcluster(Z, t, "distance"),
+                              scipy_fcluster(Z, t, criterion="distance"))
+
+
+@pytest.mark.parametrize("Z", [
+    [[0, 0, 1, 2]],
+    [[0, 2, 1, 2]],
+    [[0, 1, 1, 3]],
+    [[0, 1, float("nan"), 2]],
+    [[0, 1, 1]],
+])
+def test_invalid_trees_rejected(Z):
+    with pytest.raises(ValueError):
+        cuhc.fcluster(Z, 1)

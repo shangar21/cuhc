@@ -110,3 +110,18 @@ def test_is_a_sklearn_estimator():
 def test_rejects_invalid_parameters_like_sklearn(params, message):
     with pytest.raises(ValueError, match=message):
         cuhc.AgglomerativeClustering(**params).fit(blobs(n_samples=20))
+
+
+def test_refit_clears_distances():
+    X = blobs(n_samples=20)
+    model = cuhc.AgglomerativeClustering(compute_distances=True).fit(X)
+    assert hasattr(model, "distances_")
+    model.set_params(compute_distances=False).fit(X)
+    assert not hasattr(model, "distances_")
+
+
+@pytest.mark.parametrize("threshold", [-1, np.nan, np.inf])
+def test_invalid_distance_threshold(threshold):
+    with pytest.raises(ValueError, match="distance_threshold"):
+        cuhc.AgglomerativeClustering(n_clusters=None, distance_threshold=threshold).fit(
+            blobs(n_samples=20))

@@ -1,0 +1,16 @@
+name: GPU integration tests
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    # Register a Linux runner with these labels, a CUDA toolkit and an NVIDIA GPU.
+    runs-on: [self-hosted, linux, gpu]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: python -m pip install -e '.[test]'
+      - name: Build development library
+        run: cmake -S . -B build && cmake --build build -j2
+      - name: Run GPU suite
+        run: python -m pytest tests -q

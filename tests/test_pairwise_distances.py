@@ -108,3 +108,9 @@ def test_metric_aliases_match():
 def test_rejects_bad_input(call, message):
     with pytest.raises(ValueError, match=message):
         call()
+
+
+@pytest.mark.parametrize("p", [np.nan, np.inf, -np.inf, 0.0])
+def test_rejects_nonfinite_or_nonpositive_minkowski_order(p):
+    with pytest.raises(ValueError, match="Minkowski p"):
+        cuhc.pairwise_distances([[0.0], [1.0]], metric="minkowski", p=p)

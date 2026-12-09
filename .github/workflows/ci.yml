@@ -1,0 +1,30 @@
+name: Build and CPU checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.6.3-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and test tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-pip cmake git
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pytest scipy scikit-learn build cmake
+      - name: Build without a GPU
+        run: cmake -S . -B build -DCMAKE_CUDA_ARCHITECTURES=75 && cmake --build build -j2
+      - name: Test CPU tree cutting
+        run: python3 -m pytest tests/test_fcluster.py -q -k 'not works_on_cuhc_tree'
+      - name: Build source distribution and wheel
+        env:
+          CMAKE_ARGS: -DCMAKE_CUDA_ARCHITECTURES=75
+        run: |
+          python3 -m build
+          python3 -m pip install dist/*.whl
+          cd /tmp
+          python3 -c "import cuhc; print(cuhc.__file__)"

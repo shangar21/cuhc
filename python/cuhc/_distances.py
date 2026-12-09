@@ -21,8 +21,8 @@ METRIC_IDS = {
 def validate_metric(metric, p):
     if metric not in METRIC_IDS:
         raise ValueError(f"unknown metric {metric!r}; expected one of {sorted(METRIC_IDS)}")
-    if metric == "minkowski" and not p > 0:
-        raise ValueError(f"Minkowski p must be positive, got {p}")
+    if metric == "minkowski" and (not np.isscalar(p) or not np.isfinite(p) or p <= 0):
+        raise ValueError(f"Minkowski p must be finite and positive, got {p}")
 
 
 def as_points(array, name):

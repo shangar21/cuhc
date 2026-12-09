@@ -12,10 +12,10 @@ from ._linkage import LINKAGE_IDS, cut_tree, linkage, resolve_algorithm, validat
 class AgglomerativeClustering(ClusterMixin, BaseEstimator):
     """Agglomerative clustering on the GPU.
 
-    This class is the same as `sklearn.cluster.AgglomerativeClustering`, with the
-    same parameters, defaults and attributes. It is a scikit-learn estimator: it
+    This class follows `sklearn.cluster.AgglomerativeClustering` for the supported
+    parameters and attributes. It is a scikit-learn estimator: it
     has `fit` and `fit_predict`, and it operates with `clone`, `Pipeline` and
-    `GridSearchCV`. The result is exact. Single and Ward linkage do not keep the
+    `GridSearchCV`. It uses no approximate search; float32 rounding and ties can change the result. Single and Ward linkage do not keep the
     n × n distance matrix in memory. Complete and average linkage keep a float32
     matrix on the GPU.
 
@@ -90,6 +90,11 @@ class AgglomerativeClustering(ClusterMixin, BaseEstimator):
             not isinstance(self.n_clusters, numbers.Integral) or self.n_clusters < 1
         ):
             raise ValueError(f"n_clusters must be a positive integer, got {self.n_clusters!r}")
+        if self.distance_threshold is not None and (
+            not isinstance(self.distance_threshold, numbers.Real)
+            or not np.isfinite(self.distance_threshold) or self.distance_threshold < 0
+        ):
+            raise ValueError("distance_threshold must be a finite non-negative number")
         if self.linkage not in LINKAGE_IDS:
             raise ValueError(
                 f"linkage must be one of {list(LINKAGE_IDS)}, got {self.linkage!r}"
@@ -115,6 +120,8 @@ class AgglomerativeClustering(ClusterMixin, BaseEstimator):
         self.children_ = Z[:, :2].astype(np.intp)
         if self.compute_distances or self.distance_threshold is not None:
             self.distances_ = Z[:, 2].copy()
+        elif hasattr(self, "distances_"):
+            del self.distances_
         self.n_leaves_ = n
         self.n_features_in_ = X.shape[1]
         self.n_connected_components_ = 1

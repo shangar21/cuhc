@@ -1,7 +1,7 @@
 # cuhc: hierarchical clustering on the GPU
 
 `cuhc` is a CUDA library for hierarchical clustering and density-based clustering. Its
-Python API is the same as the scikit-learn API and the scipy API.
+Python API follows selected scikit-learn and SciPy APIs.
 
 | cuhc | Replaces |
 |---|---|
@@ -11,8 +11,9 @@ Python API is the same as the scikit-learn API and the scipy API.
 | `cuhc.fcluster` | `scipy.cluster.hierarchy.fcluster` |
 | `cuhc.pairwise_distances` | `sklearn.metrics.pairwise_distances` |
 
-All results are exact. cuhc builds the same tree as scikit-learn and scipy. It does not
-use approximations.
+The algorithms do not use approximate search. Distances are computed in float32, so
+rounding and tied distances can produce different trees or labels from scikit-learn and
+SciPy, which often use float64. See [Precision, limits and errors](#precision-limits-and-errors).
 
 Most methods do not keep the n × n distance matrix in memory. Thus, one consumer GPU can
 cluster millions of points.
@@ -69,6 +70,29 @@ and 8 features. The scikit-learn column shows scikit-learn 1.9 on the CPU.
 | HDBSCAN | 100,000 | 0.26 s | 105 s | approximately 400 times |
 | HDBSCAN | 1,000,000 | 8.9 s | — | |
 | Complete or average linkage | 20,000 | 0.41 s | 22 s to 28 s | 55 to 68 times |
+
+### Real data: Forest CoverType
+
+This comparison uses 20,000 randomly sampled observations from the [UCI Forest
+CoverType dataset](https://archive.ics.uci.edu/dataset/31/covertype). We standardized its
+10 continuous measurements and passed the same float32 inputs to both libraries. Ward
+and single linkage use seven clusters; HDBSCAN uses `min_cluster_size=50` and
+`min_samples=10`.
+
+![Cluster assignments and runtime comparison for 20,000 Forest CoverType observations](https://raw.githubusercontent.com/shangar21/cuhc/main/docs/assets/covertype_comparison.png)
+
+The plots show a two-dimensional PCA projection; clustering uses all 10 features. Colors
+are matched between implementations, and gray denotes HDBSCAN noise. Ward and single
+linkage gave identical partitions (adjusted Rand index, ARI, of 1.0). HDBSCAN had an ARI
+of 0.99984: both found three clusters, with 14,765 noise points in cuhc and 14,764 in
+scikit-learn.
+
+The timing chart shows the median of three fits, after GPU warm-up, on an RTX 3080 and an
+AMD Ryzen 7 2700X with CPU thread pools limited to one thread. It excludes download and
+preprocessing. scikit-learn was version 1.9.1. Results vary with the data and hardware.
+Run `python bench/bench_covertype.py` to repeat the timing comparison and
+`python bench/plot_covertype.py` to regenerate the figure (requires Matplotlib). The
+figure's timing bars use the recorded runs in `bench/results/covertype_20k.json`.
 
 Clustered data with few features is faster again, because of spatial pruning. For
 example, single linkage on 1,000,000 points in 20 clusters with 2 features takes 2.4 s.
@@ -133,7 +157,7 @@ X, _ = make_blobs(n_samples=50_000, centers=8, n_features=16, random_state=0)
 
 model = cuhc.AgglomerativeClustering(n_clusters=8, linkage="ward").fit(X)
 model.labels_      # The cluster of each point, 0 to 7
-model.children_    # The merge tree, the same as in scikit-learn
+model.children_    # The merge tree in scikit-learn format
 ```
 
 To cut the tree at a distance instead of at a number of clusters:
@@ -288,7 +312,7 @@ default.
 | `method` | `"single"`, `"complete"`, `"average"`, `"ward"` | The linkage. Refer to [Linkage](#linkage). `"ward"` is possible only with `metric="euclidean"`. |
 | `metric` | String | One of the [metrics](#metrics). |
 | `p` | Float, more than 0 | The Minkowski order. cuhc uses it only with `metric="minkowski"`. |
-| `algorithm` | `"auto"`, `"dense"`, `"mst"`, `"rnn"`, `"nn_chain"` | The algorithm that builds the tree. Refer to [Algorithms](#algorithms). All algorithms give the same exact tree. They have a different speed and use a different quantity of memory. `"auto"` selects the best algorithm. |
+| `algorithm` | `"auto"`, `"dense"`, `"mst"`, `"rnn"`, `"nn_chain"` | The algorithm that builds the tree. Refer to [Algorithms](#algorithms). Algorithms use different amounts of time and memory; rounding and ties can change the resulting tree. `"auto"` selects the best algorithm. |
 
 **Return value:** `Z`, the merge tree in the scipy format. Refer to
 [The linkage matrix `Z`](#the-linkage-matrix-z). The rows are in the sequence of their
@@ -327,8 +351,8 @@ This function cuts a merge tree into flat clusters. It is the same as
 |---|---|
 | `Z` | A merge tree from `cuhc.linkage` or from scipy. |
 | `t` | The number of clusters (`"maxclust"`) or the height (`"distance"`). |
-| `criterion="maxclust"` | Applies the merges in sequence until `t` clusters are left. The result has `t` clusters or fewer. |
-| `criterion="distance"` | Applies all the merges with a height of `t` or less. |
+| `criterion="maxclust"` | Finds a height threshold that produces at most `t` clusters. Ties can produce fewer. |
+| `criterion="distance"` | Forms clusters whose merges and all descendant merges have height `t` or less. |
 
 **Return value:** an array of integers with one label for each point. The labels start
 at 1, as in scipy.
@@ -342,8 +366,7 @@ cuhc.AgglomerativeClustering(n_clusters=2, *, metric="euclidean", linkage="ward"
 ```
 
 This class is a scikit-learn estimator. It has `fit`, `fit_predict`, `get_params` and
-`set_params`. It operates with `clone`, `Pipeline` and `GridSearchCV`. Its parameters,
-defaults and attributes are the same as in `sklearn.cluster.AgglomerativeClustering`.
+`set_params`. It operates with `clone`, `Pipeline` and `GridSearchCV`. Its supported parameters and attributes follow `sklearn.cluster.AgglomerativeClustering`.
 
 | Parameter | Description |
 |---|---|
@@ -373,7 +396,7 @@ cuhc.HDBSCAN(min_cluster_size=5, min_samples=None, cluster_selection_epsilon=0.0
              cluster_selection_method="eom", allow_single_cluster=False)
 ```
 
-This class is a scikit-learn estimator. It is the same as `sklearn.cluster.HDBSCAN`. It
+This class is a scikit-learn estimator with a subset of `sklearn.cluster.HDBSCAN` parameters. It
 does not keep the n × n distance matrix in memory.
 
 | Parameter | Description |
@@ -428,8 +451,8 @@ The full matrix must fit in the GPU memory and in the host memory. Its size is
 ### Algorithms
 
 The `algorithm` parameter of `linkage` and `AgglomerativeClustering` selects how cuhc
-builds the tree. All algorithms build the same exact tree. Only the sequence of merges
-with equal heights can be different.
+builds the tree. These algorithms do not use approximate search. Rounding and tied distances can
+change the resulting tree.
 
 | Algorithm | Linkages | GPU memory | Use |
 |---|---|---|---|
@@ -556,7 +579,7 @@ kernels. The CPU does not stop the GPU between the merges.
 
 - **float32 on the GPU.** The GPU calculates distances in float32. The CPU builds the
   tree in float64. With usual data, the merge heights are the same as in scipy to
-  approximately 1e-7 (relative). The labels are the same. Merges with equal heights can
+  approximately 1e-7 (relative), but labels can differ for sensitive data. Merges with equal heights can
   occur in a different sequence. The scikit-learn results also change with this
   sequence.
 - **Unstable data.** Ward linkage is very sensitive on some data, for example thousands
@@ -625,6 +648,10 @@ tests/          The pytest tests. Each test compares cuhc with scikit-learn or s
 bench/          The benchmarks.
 docs/           The design notes. They explain how each algorithm operates and why.
 ```
+
+GitHub Actions builds the project and tests CPU tree cutting on pushes and pull requests.
+A separate manually triggered GPU workflow requires a self-hosted Linux runner labelled
+`gpu`, with an NVIDIA GPU and CUDA toolkit.
 
 The planned work is in `docs/architecture.md` section 9. It includes these items:
 
